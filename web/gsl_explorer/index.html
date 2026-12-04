@@ -200,51 +200,45 @@ button:focus-visible,#gauge:focus-visible,#tl:focus-visible{outline:2px solid va
 }
 @media (max-height:780px) and (min-width:721px){.title .sub{display:none}}
 @media (max-width:720px){
-:root{--g:12px;--gw:76px}
-.title{right:12px;width:auto;padding:9px 12px 10px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:3px 12px}
+/* phone: the lake fills the top of the page with the title and gauge laid over it; storms and results scroll below */
+:root{--g:12px;--gw:66px;--sceneH:64vh}
+@supports (height:1svh){:root{--sceneH:64svh}}
+html,body{height:auto;min-height:100%}
+body{overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}
+#stage,#labels{position:absolute;top:0;left:0;right:0;height:var(--sceneH);inset:0 0 auto 0}
+#stage{border-bottom:1px solid var(--ink)}
+.title,.gauge{position:absolute}
+.title{right:12px;width:auto;padding:8px 11px 9px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:2px 12px}
 .title .lbl,.title .sub{display:none}
-.title h1{grid-column:1/3;font-size:13px;margin:0;font-weight:700}
-.lvl{font-size:34px}
+.title h1{grid-column:1/3;font-size:12.5px;margin:0;font-weight:700}
+.lvl{font-size:32px}
 .tag{margin:0;justify-self:start}
 .tag .dt{display:none}
 .views{display:none}
-.gauge{top:calc(max(12px,env(safe-area-inset-top,0px)) + var(--titleH,70px) + 8px);bottom:calc(max(12px,env(safe-area-inset-bottom,0px)) + var(--tapeH,140px) + var(--repH,90px) + 16px)}
+.gauge{top:calc(max(12px,env(safe-area-inset-top,0px)) + var(--titleH,64px) + 8px);bottom:auto;height:calc(var(--sceneH) - max(12px,env(safe-area-inset-top,0px)) - var(--titleH,64px) - 20px)}
 .gauge .strip{justify-content:center}
 .gauge .strip span:first-child,.hint{display:none}
-.report{top:auto;left:12px;right:12px;width:auto;bottom:calc(max(12px,env(safe-area-inset-bottom,0px)) + var(--tapeH,140px) + 8px);max-height:52vh}
-.report .strip{display:none}
-.rbody{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 16px;align-items:center;padding:8px 12px 9px}
-.report h2{grid-column:1/3;font-size:12px}
-.big{font-size:34px;margin:2px 0 0;flex-direction:column;align-items:flex-start;gap:1px}
-.big small{font-size:9px}
-.meter,.meterlbl{display:none}
-.rows{margin:0}
-.rows div{padding:2px 0;border:0!important}
-.rows dt{font-size:12px}
-.rows dd{font-size:15px}
-.extra,.rows div.extra{display:none}
-.report.open .extra{display:block;grid-column:1/3}
-.report.open .rows div.extra{display:flex}
-.report.open .meter,.report.open .meterlbl{display:block;grid-column:1/3;margin-top:8px}
-.report.open .meterlbl{display:flex;margin-top:4px}
-.more{display:block;grid-column:1/3;margin-top:7px;padding:7px}
-.tape{left:12px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto}
+.tape,.report{position:relative;inset:auto;width:auto;margin:0 12px;box-shadow:3px 3px 0 var(--shadow)}
+.tape{order:1;margin-top:calc(var(--sceneH) + 12px);grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto}
+.report{order:2;margin-top:12px;max-height:none;overflow:visible}
+.more{display:none}
+.big{font-size:48px}
 .tabs{grid-row:auto;flex-direction:row;border-right:0;border-bottom:1px solid var(--ink)}
-.tabs button{border-top:0;border-left:1px solid var(--rule);padding:6px 8px 5px}
+.tabs button{border-top:0;border-left:1px solid var(--rule);padding:7px 8px 6px}
 .tabs button:first-child{border-left:0}
 .tw{display:none}
 .td{font-size:12.5px}
 .tt{font-size:11px}
-.deck{grid-template-columns:40px minmax(0,1fr) 44px;gap:6px 10px;padding:8px 10px 9px}
+.deck{grid-template-columns:40px minmax(0,1fr) 48px;gap:8px 10px;padding:10px 10px 4px}
 .play{width:40px;height:40px}
-.compass{width:44px;height:44px;grid-column:3;grid-row:1}
+.compass{width:48px;height:48px;grid-column:3;grid-row:1}
 .readout{grid-column:2;grid-row:1}
 #clock b{display:inline;font-size:17px;margin-left:5px}
 .wind,.tot{font-size:11.5px;margin:0}
 .tlwrap{grid-column:1/4}
-.tlcap{display:none}
-#tl{height:34px}
-.snote{display:none}
+.key{display:none}
+#tl{height:44px}
+.snote{grid-column:1;padding:4px 10px 10px}
 }
 </style>
 
@@ -347,6 +341,7 @@ const SIM_SPEED = 0.25;           // storm hours per real second
 const MASS_PP = 7;               // kg of dust per particle
 const MAX_P = isSmall ? 16000 : 42000;
 let S, N, PXKM, H, LAKE, ARM, LNX, LNY, VMASK, WIND;
+let VW = innerWidth, VH = innerHeight;
 let li = 0, levelFt = 4188.5, waterM = 0, targetM = 0;
 let storm = 'may3', simT = 0, playing = true, stormE = null, stormArr = null, stormW = null, stormHours = [];
 let zoneCells = [], zoneCum = [];
@@ -683,7 +678,7 @@ function buildLabels() {
 const tmp = new THREE.Vector3();
 const PRIO = ['Salt Lake City', 'Farmington Bay', 'Antelope Island', 'Gilbert Bay (south arm)', 'Gunnison Bay (north arm)', 'Bear River Bay', 'Ogden', 'Wasatch Range', 'Oquirrh Mountains', 'Stansbury Island', 'Promontory Point', 'West Valley City', 'Farmington'];
 function placeLabels() {
-  const w = innerWidth, h = innerHeight, boxes = [];
+  const w = VW, h = VH, boxes = [];
   for (const L of LABS) {
     tmp.copy(L.v).project(camera); const d = camera.position.distanceTo(L.v);
     let vis = tmp.z < 1 && Math.abs(tmp.x) < 1.02 && Math.abs(tmp.y) < 1.02 && d < 260;
@@ -710,7 +705,7 @@ function views() {
 }
 let tween = null;
 function flyTo(name, dur = 2.2) {
-  const v = views()[name]; if (innerWidth < innerHeight && name !== 'top') v.p = [v.p[0] * 0.9, v.p[1] * 1.8, v.p[2] * 0.9]; tween = {t: 0, dur, p0: camera.position.clone(), t0: controls.target.clone(), p1: new THREE.Vector3(...v.p), t1: new THREE.Vector3(...v.t)};
+  const v = views()[name]; if (VW < VH && name !== 'top') v.p = [v.p[0] * 0.9, v.p[1] * 1.8, v.p[2] * 0.9]; tween = {t: 0, dur, p0: camera.position.clone(), t0: controls.target.clone(), p1: new THREE.Vector3(...v.p), t1: new THREE.Vector3(...v.t)};
 }
 
 // ---------- HUD ----------
@@ -803,11 +798,12 @@ function drawGauge() {
       const gh = Math.min(ppf * 0.62, 28), pr = gh / 5, ew = bw * 0.46, ex = left ? bx0 + 3 : bx1 - 3 - ew, sx = left ? ex : ex + ew - pr * 1.2;
       s += `<rect x="${sx.toFixed(1)}" y="${(y0 - gh).toFixed(1)}" width="${(pr * 1.2).toFixed(1)}" height="${gh.toFixed(1)}" class="g-e"/>`;
       for (const k of [0, 2, 4]) s += `<rect x="${ex.toFixed(1)}" y="${(y0 - gh + k * pr).toFixed(1)}" width="${ew.toFixed(1)}" height="${pr.toFixed(1)}" class="g-e"/>`;
-      if (!nar || f % 5 === 0) s += `<text x="${left ? bx1 - 4 : bx0 + 4}" y="${(y0 - gh * 0.3).toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" class="g-num" style="font-size:${Math.min(Math.max(ppf * 0.5, 8), 13).toFixed(1)}px">${String(f).slice(2)}</text>`;
+      if (!nar) s += `<text x="${left ? bx1 - 4 : bx0 + 4}" y="${(y0 - gh * 0.3).toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" class="g-num" style="font-size:${Math.min(Math.max(ppf * 0.5, 8), 13).toFixed(1)}px">${String(f).slice(2)}</text>`;
     } else {
       s += `<line x1="${left ? bx0 : bx1 - bw * .4}" x2="${left ? bx0 + bw * .4 : bx1}" y1="${y0}" y2="${y0}" stroke="#18212b" stroke-width="2"/>`;
       if (f % 5 === 0) s += `<text x="${bx0 + bw / 2}" y="${y0 - 3}" text-anchor="middle" class="g-num">${String(f).slice(2)}</text>`;
     }
+    if (nar && f % 5 === 0) s += `<text x="${bx1 + 4}" y="${(y0 + 3).toFixed(1)}" class="g-m">${String(f).slice(2)}</text>`;
     if (!nar && f % 5 === 0) s += `<text x="${bx1 + 7}" y="${(y0 + 3).toFixed(1)}" class="g-m">${fmt(f)}</text>`;
   }
   if (!nar) s += `<text x="${bx1 + 7}" y="${(y(HI) + 3).toFixed(1)}" class="g-m">${fmt(HI)}</text>`;
@@ -902,7 +898,7 @@ function stormHud() {
 function resize() {
   const ds = document.documentElement.style;
   ds.setProperty('--titleH', $('#title').offsetHeight + 'px'); ds.setProperty('--tapeH', $('#tape').offsetHeight + 'px'); ds.setProperty('--repH', $('#panel').offsetHeight + 'px');
-  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 55 : 40; camera.updateProjectionMatrix();
+  const st = $('#stage'), w = VW = st.clientWidth || innerWidth, h = VH = st.clientHeight || innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 55 : 40; camera.updateProjectionMatrix();
   drawChart(); drawGauge(); drawTimeline();
 }
 let last = performance.now(), dustSm = 0;

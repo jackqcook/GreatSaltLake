@@ -8,6 +8,8 @@ The model follows each 1 km patch of lakebed through the year: whether the water
 
 Full write-up: **[docs/GSL_Dust_Model_Report.pdf](docs/GSL_Dust_Model_Report.pdf)** (14 pages). The modeling standard it follows is [docs/GSL_Dust_Model_Guide.pdf](docs/GSL_Dust_Model_Guide.pdf).
 
+**Try it: [jackqcook.github.io/GreatSaltLake](https://jackqcook.github.io/GreatSaltLake/)**. An interactive 3D explorer of the model results. Drag a staff gauge to raise or lower the lake, watch the shoreline and exposed lakebed change, see how much dust and arsenic reach the valley each year, and replay 2022's three biggest dust storms blowing into the Salt Lake Valley. Source: [web/gsl_explorer](web/gsl_explorer).
+
 ## What it shows (2022 weather)
 
 ### Each foot of lake level matters
