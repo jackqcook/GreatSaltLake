@@ -1,0 +1,937 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GSL Dust Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:ital,wght@0,400;0,600;0,700;0,800;1,400&family=Overpass+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: an explorable 3D world, calm and exact rather than loud
+   IDEA the interface is a field kit laid over the lake: a USGS staff gauge to set the water, a printed report card, a storm log tape
+   PICTURE the full-screen 3D basin: terrain, water at the chosen level, storm dust blowing into the valley
+   COLOUR survey paper and ink; brine blue for water, ochre for dust, red for the 2022 low, green for the healthy range
+   TYPE Overpass (highway-sign gothic, like USGS map lettering) + Overpass Mono for labels and readings
+   LAYOUT laptop: title block top-left, staff gauge down the left edge, report card right, storm tape along the bottom; phone: compact title, narrow gauge strip on the left, results and storm tape stacked at the bottom */
+:root{color-scheme:light;--g:16px;--gw:164px;
+  --paper:#f2eee3;--paper2:#e6e0cf;--ink:#18212b;--mute:#575d64;--rule:rgba(24,33,43,.2);
+  --water:#2c7f96;--dust:#a8661a;--dustsoft:rgba(168,102,26,.28);--red:#c2342b;--green:#2e7d47;--brown:#6b4a2b;
+  --shadow:rgba(24,33,43,.32);--scrim:rgba(24,33,43,.45);--bg:#cfc9ba}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --paper:#1c2127;--paper2:#2a3038;--ink:#ece6d6;--mute:#a9a69c;--rule:rgba(236,230,214,.2);
+  --water:#62b6ca;--dust:#e0a357;--dustsoft:rgba(224,163,87,.3);--red:#f0705f;--green:#62c283;--brown:#dcb98f;
+  --shadow:rgba(0,0,0,.55);--scrim:rgba(0,0,0,.55);--bg:#14181c}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --paper:#1c2127;--paper2:#2a3038;--ink:#ece6d6;--mute:#a9a69c;--rule:rgba(236,230,214,.2);
+  --water:#62b6ca;--dust:#e0a357;--dustsoft:rgba(224,163,87,.3);--red:#f0705f;--green:#62c283;--brown:#dcb98f;
+  --shadow:rgba(0,0,0,.55);--scrim:rgba(0,0,0,.55);--bg:#14181c}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 Overpass,system-ui,sans-serif;overflow:hidden;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%;touch-action:none}
+
+/* map lettering on the 3D scene */
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font:700 12.5px Overpass,sans-serif;color:var(--ink);padding-bottom:10px;
+  text-shadow:0 0 2px var(--paper),0 0 2px var(--paper),0 0 3px var(--paper),0 0 6px var(--paper)}
+.lab::after{content:"";position:absolute;left:50%;bottom:1px;width:7px;height:7px;margin-left:-3.5px;background:var(--paper);border:1.5px solid var(--ink)}
+.lab.feat{font:italic 400 13px Overpass,sans-serif;color:var(--water);letter-spacing:.03em;padding-bottom:0}
+.lab.isl{font:italic 600 12px Overpass,sans-serif;padding-bottom:0}
+.lab.mtn{font:700 10.5px Overpass,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--brown);padding-bottom:0}
+.lab.feat::after,.lab.isl::after,.lab.mtn::after{display:none}
+
+/* paper cards */
+.card{position:fixed;background:var(--paper);color:var(--ink);border:1px solid var(--ink);box-shadow:4px 4px 0 var(--shadow)}
+.neat{box-shadow:inset 0 0 0 3px var(--paper),inset 0 0 0 4px var(--ink),4px 4px 0 var(--shadow)}
+.lbl{font:600 10px/1.25 "Overpass Mono",ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin:0}
+.strip{display:flex;justify-content:space-between;gap:8px;padding:5px 9px 4px;border-bottom:1px solid var(--ink);font:600 10px/1.25 "Overpass Mono",ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase}
+.strip.inv{background:var(--ink);color:var(--paper)}
+.btn{display:block;width:100%;margin-top:14px;padding:9px 12px 8px;background:var(--paper);border:1px solid var(--ink);box-shadow:2px 2px 0 var(--ink);font:600 11px/1 "Overpass Mono",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
+.btn:hover{background:var(--paper2)}
+.btn:active{transform:translate(2px,2px);box-shadow:none}
+button:focus-visible,#gauge:focus-visible,#tl:focus-visible{outline:2px solid var(--water);outline-offset:2px}
+
+/* title block */
+.title{top:max(var(--g),env(safe-area-inset-top,0px));left:max(var(--g),env(safe-area-inset-left,0px));width:296px;padding:15px 17px 15px}
+.title h1{font:800 26px/1 Overpass,sans-serif;letter-spacing:-.01em;margin:5px 0 12px}
+.lvl{display:flex;align-items:baseline;gap:6px;font:800 52px/.9 Overpass,sans-serif;letter-spacing:-.03em}
+.lvl small{font:600 15px "Overpass Mono",ui-monospace,monospace;letter-spacing:0;color:var(--mute)}
+.tag{display:inline-flex;align-items:stretch;margin-top:11px;border:1px solid var(--ink);font:600 10.5px/1 "Overpass Mono",ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase}
+.tag i{width:11px;background:var(--red);border-right:1px solid var(--ink)}
+.tag span{padding:5px 8px 4px}
+.sub{margin:11px 0 0;font-size:12.5px;color:var(--mute)}
+
+/* staff gauge */
+.gauge{left:max(var(--g),env(safe-area-inset-left,0px));top:calc(max(var(--g),env(safe-area-inset-top,0px)) + var(--titleH,200px) + 12px);bottom:max(var(--g),env(safe-area-inset-bottom,0px));width:var(--gw);display:flex;flex-direction:column}
+#gauge{flex:1;width:100%;display:block;cursor:ns-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+.hint{border-top:1px solid var(--rule);padding:5px 9px 4px;font:600 10px/1.2 "Overpass Mono",ui-monospace,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);text-align:center}
+.g-post{fill:#18212b}
+.g-e{fill:#18212b}
+.g-num{fill:#18212b;font:800 11px Overpass,sans-serif}
+.g-m{fill:var(--mute);font:600 9.5px "Overpass Mono",ui-monospace,monospace}
+.g-water{fill:#2c7f96;fill-opacity:.42}
+.g-wave{fill:none;stroke:#1b5e72;stroke-width:1.5}
+.g-low{stroke:var(--red);stroke-width:2}
+.g-lowt{fill:var(--red);font:700 8.5px "Overpass Mono",ui-monospace,monospace;letter-spacing:.06em}
+.g-hb{fill:none;stroke:var(--green);stroke-width:1.5}
+.g-hbt{fill:var(--green);font:700 8.5px "Overpass Mono",ui-monospace,monospace;letter-spacing:.16em}
+.g-hit{cursor:pointer}
+.g-hit:hover .g-lowt,.g-hit:hover .g-hbt{text-decoration:underline}
+.g-tag{fill:var(--ink)}
+.g-tagt{fill:var(--paper);font:800 11px Overpass,sans-serif}
+.g-line{stroke:var(--ink);stroke-width:1.5}
+
+/* camera control */
+.views{top:max(var(--g),env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);display:flex}
+.views button{background:none;border:0;border-left:1px solid var(--ink);padding:8px 12px 6px;font:600 10.5px/1 "Overpass Mono",ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;white-space:nowrap}
+.views button:first-child{border-left:0}
+.views button:hover{background:var(--paper2)}
+.views button.on{background:var(--ink);color:var(--paper)}
+
+/* report card */
+.report{top:max(var(--g),env(safe-area-inset-top,0px));right:max(var(--g),env(safe-area-inset-right,0px));width:320px;max-height:calc(100% - 2 * var(--g) - var(--tapeH,120px) - 12px);overflow:auto;scrollbar-width:thin}
+.rbody{padding:13px 15px 15px}
+.report h2{font:700 15px/1.25 Overpass,sans-serif;margin:0}
+.big{display:flex;align-items:baseline;gap:7px;font:800 56px/1 Overpass,sans-serif;letter-spacing:-.03em;color:var(--dust);margin:8px 0 9px}
+.big small{font:600 11px "Overpass Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.meter{position:relative;height:12px;border:1px solid var(--ink);background:repeating-linear-gradient(-45deg,transparent 0 3px,var(--rule) 3px 4px)}
+.meter span{position:absolute;left:0;top:0;bottom:0;background:var(--dust);transition:width .35s}
+.meter i{position:absolute;top:-5px;bottom:-5px;width:2px;margin-left:-1px;background:var(--red)}
+.meterlbl{display:flex;justify-content:space-between;font:600 10px "Overpass Mono",ui-monospace,monospace;color:var(--mute);margin-top:5px}
+.meterlbl b{color:var(--red);font-weight:700}
+.rows{margin:11px 0 0}
+.rows div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:7px 0 5px;border-top:1px solid var(--rule)}
+.rows div:last-child{border-bottom:1px solid var(--rule)}
+.rows dt{font-size:13px}
+.rows dd{margin:0;font:800 17px Overpass,sans-serif;letter-spacing:-.01em;white-space:nowrap}
+.note{font-size:12.5px;color:var(--mute);margin:11px 0 0}
+.report h3{margin:16px 0 6px}
+#chart{width:100%;height:124px;display:block}
+.ch-grid{stroke:var(--rule)}
+.ch-axis{stroke:var(--ink)}
+.ch-txt{fill:var(--mute);font:600 9.5px "Overpass Mono",ui-monospace,monospace}
+.ch-band{fill:var(--green);fill-opacity:.14}
+.ch-area{fill:var(--dustsoft)}
+.ch-line{fill:none;stroke:var(--dust);stroke-width:2;stroke-linejoin:round}
+.ch-low{stroke:var(--red);stroke-width:1.5}
+.ch-drop{stroke:var(--ink);stroke-width:1;stroke-dasharray:2 2}
+.ch-pt{fill:var(--paper);stroke:var(--ink);stroke-width:2}
+.reg{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;font-size:12.5px;margin-bottom:7px}
+.reg b{font:700 12px "Overpass Mono",ui-monospace,monospace}
+.reg .bar{grid-column:1/3;height:7px;border:1px solid var(--ink);background:var(--paper2)}
+.reg .bar span{display:block;height:100%;background:var(--dust)}
+.reg.top span:first-child{font-weight:700}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;font-size:12px}
+.sw{display:inline-block;width:14px;height:9px;border:1px solid var(--ink);margin-right:6px;vertical-align:-1px}
+.sw.ln{height:4px;vertical-align:2px;border-color:#7a5a17;background:#ffd27a}
+.more{display:none}
+
+/* storm tape */
+.tape{left:calc(max(var(--g),env(safe-area-inset-left,0px)) + var(--gw) + 12px);right:max(var(--g),env(safe-area-inset-right,0px));bottom:max(var(--g),env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:176px minmax(0,1fr);grid-template-rows:1fr auto}
+.tabs{grid-row:1/3;display:flex;flex-direction:column;border-right:1px solid var(--ink)}
+.tabs button{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;align-content:center;gap:1px 8px;text-align:left;background:none;border:0;border-top:1px solid var(--rule);padding:6px 11px 5px;cursor:pointer}
+.tabs button:first-child{border-top:0}
+.tabs button:hover{background:var(--paper2)}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+.td{font:800 14px/1.1 Overpass,sans-serif}
+.tt{font:700 12px/1.1 "Overpass Mono",ui-monospace,monospace;color:var(--dust)}
+.tabs button[aria-selected="true"] .tt{color:inherit}
+.tw{grid-column:1/3;font:600 9.5px/1.2 "Overpass Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;opacity:.72}
+.deck{display:grid;grid-template-columns:46px 64px 196px minmax(0,1fr);gap:14px;align-items:center;padding:11px 14px 5px}
+.play{width:46px;height:46px;border:1px solid var(--ink);background:var(--ink);color:var(--paper);display:grid;place-items:center;cursor:pointer;box-shadow:2px 2px 0 var(--shadow);padding:0}
+.play svg{width:18px;height:18px;fill:currentColor}
+.play:active{transform:translate(2px,2px);box-shadow:none}
+.compass{width:64px;height:64px;display:block;overflow:visible}
+.c-face{fill:var(--paper2);stroke:var(--ink);stroke-width:1}
+.c-tick{stroke:var(--ink);stroke-width:1}
+.c-txt{font:700 7.5px "Overpass Mono",ui-monospace,monospace;fill:var(--ink);text-anchor:middle}
+.c-needle{fill:var(--dust);stroke:var(--ink);stroke-width:1;stroke-linejoin:round}
+.c-hub{fill:var(--ink)}
+#clock{font:600 10.5px/1.2 "Overpass Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+#clock b{display:block;margin-top:1px;font:800 23px/1.05 Overpass,sans-serif;letter-spacing:-.01em;color:var(--ink);text-transform:none}
+.wind{font-size:12.5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tot{font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tot b{color:var(--ink);font-weight:800}
+.tlcap{display:flex;justify-content:space-between;gap:10px;margin-bottom:4px}
+.tlcap>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.key{white-space:nowrap}
+.key i{display:inline-block;width:10px;height:8px;margin:0 4px 0 8px;vertical-align:0}
+.k1{background:var(--dust)}
+.k2{border:1px dashed var(--mute)}
+#tl{width:100%;height:52px;display:block;cursor:pointer}
+.tl-bars rect{fill:var(--dustsoft)}
+.tl-done rect{fill:var(--dust)}
+.tl-ghost rect{fill:none;stroke:var(--mute);stroke-width:1;stroke-dasharray:2 2}
+.tl-base{stroke:var(--ink);stroke-width:1}
+.tl-tick{stroke:var(--ink);stroke-width:1}
+.tl-txt{font:600 9px "Overpass Mono",ui-monospace,monospace;fill:var(--mute)}
+.tl-head{stroke:var(--red);stroke-width:1.5}
+.tl-cap{fill:var(--red)}
+.snote{grid-column:2;margin:0;padding:2px 14px 9px;font-size:12px;color:var(--mute)}
+
+/* about + loading */
+#about{position:fixed;inset:0;display:grid;place-items:center;background:var(--scrim);padding:16px;z-index:5}
+#about .dialog{position:relative;max-width:640px;max-height:86vh;overflow:auto;padding:22px 26px 20px}
+.dialog h2{font:800 30px/1.05 Overpass,sans-serif;letter-spacing:-.01em;margin:6px 0 12px}
+.dialog p,.dialog li{font-size:14.5px;line-height:1.5}
+.dialog ul{padding-left:18px;margin:10px 0}
+.dialog li{margin-bottom:7px}
+.dialog .btn{width:auto;display:inline-block;padding-inline:22px}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:var(--paper);z-index:9;padding:24px}
+#loading .ld{width:min(340px,100%)}
+#loading h2{font:800 42px/1 Overpass,sans-serif;letter-spacing:-.02em;margin:8px 0 18px;color:var(--ink)}
+.ldbar{height:12px;border:1px solid var(--ink);background:repeating-linear-gradient(-45deg,transparent 0 3px,var(--rule) 3px 4px)}
+.ldbar span{display:block;height:100%;width:0;background:var(--water);transition:width .2s}
+#loadTxt{font:600 10.5px "Overpass Mono",ui-monospace,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin:9px 0 0}
+
+@media (max-width:1180px) and (min-width:721px){
+.key{display:none}
+.views{top:auto;transform:none;left:calc(max(var(--g),env(safe-area-inset-left,0px)) + var(--gw) + 12px);bottom:calc(max(var(--g),env(safe-area-inset-bottom,0px)) + var(--tapeH,120px) + 10px)}
+}
+@media (max-width:960px) and (min-width:721px){
+:root{--gw:150px}
+.title{width:262px}
+.report{width:284px}
+.tape{grid-template-columns:150px minmax(0,1fr)}
+.deck{grid-template-columns:42px 56px 170px minmax(0,1fr);gap:11px}
+.compass{width:56px;height:56px}
+.play{width:42px;height:42px}
+}
+@media (max-height:780px) and (min-width:721px){.title .sub{display:none}}
+@media (max-width:720px){
+:root{--g:12px;--gw:76px}
+.title{right:12px;width:auto;padding:9px 12px 10px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:3px 12px}
+.title .lbl,.title .sub{display:none}
+.title h1{grid-column:1/3;font-size:13px;margin:0;font-weight:700}
+.lvl{font-size:34px}
+.tag{margin:0;justify-self:start}
+.tag .dt{display:none}
+.views{display:none}
+.gauge{top:calc(max(12px,env(safe-area-inset-top,0px)) + var(--titleH,70px) + 8px);bottom:calc(max(12px,env(safe-area-inset-bottom,0px)) + var(--tapeH,140px) + var(--repH,90px) + 16px)}
+.gauge .strip{justify-content:center}
+.gauge .strip span:first-child,.hint{display:none}
+.report{top:auto;left:12px;right:12px;width:auto;bottom:calc(max(12px,env(safe-area-inset-bottom,0px)) + var(--tapeH,140px) + 8px);max-height:52vh}
+.report .strip{display:none}
+.rbody{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 16px;align-items:center;padding:8px 12px 9px}
+.report h2{grid-column:1/3;font-size:12px}
+.big{font-size:34px;margin:2px 0 0;flex-direction:column;align-items:flex-start;gap:1px}
+.big small{font-size:9px}
+.meter,.meterlbl{display:none}
+.rows{margin:0}
+.rows div{padding:2px 0;border:0!important}
+.rows dt{font-size:12px}
+.rows dd{font-size:15px}
+.extra,.rows div.extra{display:none}
+.report.open .extra{display:block;grid-column:1/3}
+.report.open .rows div.extra{display:flex}
+.report.open .meter,.report.open .meterlbl{display:block;grid-column:1/3;margin-top:8px}
+.report.open .meterlbl{display:flex;margin-top:4px}
+.more{display:block;grid-column:1/3;margin-top:7px;padding:7px}
+.tape{left:12px;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto}
+.tabs{grid-row:auto;flex-direction:row;border-right:0;border-bottom:1px solid var(--ink)}
+.tabs button{border-top:0;border-left:1px solid var(--rule);padding:6px 8px 5px}
+.tabs button:first-child{border-left:0}
+.tw{display:none}
+.td{font-size:12.5px}
+.tt{font-size:11px}
+.deck{grid-template-columns:40px minmax(0,1fr) 44px;gap:6px 10px;padding:8px 10px 9px}
+.play{width:40px;height:40px}
+.compass{width:44px;height:44px;grid-column:3;grid-row:1}
+.readout{grid-column:2;grid-row:1}
+#clock b{display:inline;font-size:17px;margin-left:5px}
+.wind,.tot{font-size:11.5px;margin:0}
+.tlwrap{grid-column:1/4}
+.tlcap{display:none}
+#tl{height:34px}
+.snote{display:none}
+}
+</style>
+
+<div id="stage"></div>
+<div id="labels"></div>
+
+<header class="title card neat" id="title">
+  <div class="lbl">Great Salt Lake · Utah</div>
+  <h1>Dust explorer</h1>
+  <div class="lvl"><span id="lvl">4,188.5</span><small>ft</small></div>
+  <div id="tag" class="tag"><i></i><span id="tagTxt">2022 record low</span></div>
+  <p class="sub">The lake is held at this level all year, under 2022's weather. Drag the staff gauge to raise or lower it.</p>
+</header>
+
+<section class="gauge card" aria-label="Lake level">
+  <div class="strip"><span>Staff gauge</span><span>ft</span></div>
+  <svg id="gauge" tabindex="0" role="slider" aria-label="Lake surface elevation in feet" aria-valuemin="4185" aria-valuemax="4210" aria-valuenow="4188.5"></svg>
+  <div class="hint">Drag ↕</div>
+</section>
+
+<nav class="views card" aria-label="Camera">
+  <button data-view="overview" class="on">Basin</button>
+  <button data-view="farmington">Farmington Bay</button>
+  <button data-view="valley">From the valley</button>
+  <button data-view="top">Map</button>
+</nav>
+
+<aside id="panel" class="report card">
+  <div class="strip inv"><span>Valley dust report</span><span>2022 weather</span></div>
+  <div class="rbody">
+    <h2>Dust reaching the Salt Lake Valley</h2>
+    <div class="big"><span id="dust">510</span><small>tonnes a year</small></div>
+    <div class="meter" aria-hidden="true"><span id="meterFill"></span><i id="meterLow"></i></div>
+    <div class="meterlbl" aria-hidden="true"><span>0 t</span><span><b>|</b> 2022 low: <span id="meterTxt">510 t</span></span></div>
+    <dl class="rows">
+      <div><dt>Arsenic in it</dt><dd id="as">16.6 kg</dd></div>
+      <div><dt>Vs. the 2022 low</dt><dd id="chg">baseline</dd></div>
+      <div class="extra"><dt>Exposed lakebed</dt><dd id="exp"></dd></div>
+    </dl>
+    <button class="btn more" id="more" aria-expanded="false">More detail</button>
+    <div class="extra">
+      <p class="note" id="range"></p>
+      <h3 class="lbl">Tonnes a year vs. lake level (ft)</h3>
+      <svg id="chart" aria-label="Dust reaching the valley at each lake level"></svg>
+      <h3 class="lbl">Where the arriving dust starts</h3>
+      <div id="regions"></div>
+      <h3 class="lbl">In the scene</h3>
+      <div class="legend"><span><i class="sw" style="background:#cca370"></i>Dust in the air</span><span><i class="sw" style="background:#ff8538"></i>Dust over the valley</span><span><i class="sw ln"></i>Valley boundary</span><span><i class="sw" style="background:#3d8f9c"></i>Lake water</span></div>
+      <button class="btn" id="aboutBtn">How this works</button>
+    </div>
+  </div>
+</aside>
+
+<section class="tape card" id="tape" aria-label="Storm replay">
+  <div class="tabs" id="tabs" role="tablist" aria-label="Storm"></div>
+  <div class="deck">
+    <button class="play" id="play" aria-label="Pause storm replay"><svg viewBox="0 0 20 20"><path id="playIcon" d="M5 3h4v14H5zM11 3h4v14h-4z"/></svg></button>
+    <svg class="compass" id="compass" viewBox="-32 -32 64 64" aria-hidden="true"></svg>
+    <div class="readout">
+      <div id="clock"></div>
+      <div id="windTxt" class="wind"></div>
+      <div id="stormTot" class="tot"></div>
+    </div>
+    <div class="tlwrap">
+      <div class="tlcap lbl"><span>Dust reaching the valley, each hour</span><span class="key"><i class="k1"></i>this level<i class="k2"></i>at 2022 low</span></div>
+      <svg id="tl" tabindex="0" aria-label="Storm timeline. Click to jump to an hour."></svg>
+    </div>
+  </div>
+  <p id="stormNote" class="snote"></p>
+</section>
+
+<div id="about" hidden>
+  <div class="card neat dialog" role="dialog" aria-modal="true" aria-labelledby="aboutH">
+    <div class="lbl">Methods note</div>
+    <h2 id="aboutH">How this works</h2>
+    <p>Every number on this page comes from the Great Salt Lake dust model. The lake is held at one level for all of 2022, with 2022's hourly weather, and the model is run at every quarter foot from 4,185 to 4,210 ft.</p>
+    <ul>
+      <li><b>Water and shoreline:</b> USGS topobathymetric survey of the lakebed (20 m), averaged to 100 m. Only the lakebed floods; the causeway splits the pink north arm from the south arm.</li>
+      <li><b>Dust totals:</b> lakebed emission from the threshold wind law, carried to the valley with NOAA's HYSPLIT model on hourly 3 km HRRR weather. The valley is Salt Lake County outside the lakebed.</li>
+      <li><b>Storm replays:</b> the three storms that carried the most dust into the valley in 2022 (April 5, May 2–3 and May 19, Mountain Daylight Time). Dust is released where and when the model emits it at the chosen level. The particles follow HRRR's 10 m and 800 hPa winds for that storm (10 m only for April 5) and are for illustration. The "reached the valley" count and the timeline bars are HYSPLIT's.</li>
+      <li><b>Uncertainty:</b> absolute amounts are uncertain because the emission inputs come from a New Mexico playa, and monitors saw much more dust than the model. The drop with lake level held in all 200 model runs.</li>
+      <li><b>For looks only:</b> mountain detail outside the lake basin (built on HRRR's 3 km terrain), the lighting, and the 4× vertical exaggeration.</li>
+    </ul>
+    <p>The model stops at dust arriving in the valley; it does not estimate health effects.</p>
+    <button class="btn" id="aboutClose">Close</button>
+  </div>
+</div>
+
+<div id="loading"><div class="ld"><div class="lbl">Great Salt Lake · Utah</div><h2>Dust explorer</h2><div class="ldbar"><span id="ldFill"></span></div><p id="loadTxt">Loading the lake…</p></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const VE = 4.0, H0 = 1280;
+const isSmall = Math.min(innerWidth, innerHeight) < 600;
+const SUN = new THREE.Vector3(-0.86, 0.36, 0.36).normalize();
+const SIM_SPEED = 0.25;           // storm hours per real second
+const MASS_PP = 7;               // kg of dust per particle
+const MAX_P = isSmall ? 16000 : 42000;
+let S, N, PXKM, H, LAKE, ARM, LNX, LNY, VMASK, WIND;
+let li = 0, levelFt = 4188.5, waterM = 0, targetM = 0;
+let storm = 'may3', simT = 0, playing = true, stormE = null, stormArr = null, stormW = null, stormHours = [];
+let zoneCells = [], zoneCum = [];
+
+async function dec(e) {
+  const bin = Uint8Array.from(atob(e.b64), c => c.charCodeAt(0));
+  const buf = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  return new ({uint8: Uint8Array, int8: Int8Array, uint16: Uint16Array, float32: Float32Array})[e.dtype](buf);
+}
+const ftToM = ft => (ft + S.datum_offset_ft) * 0.3048;
+const fmt = (v, d = 0) => v.toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
+const fmtT = v => v < 0.005 ? '0' : v >= 100 ? fmt(v) : v >= 10 ? fmt(v, 0) : v >= 1 ? fmt(v, 1) : fmt(v, 2);
+
+async function load() {
+  const res = await fetch('scene.json'); const total = +res.headers.get('content-length') || 3.4e6;
+  const reader = res.body.getReader(); const parts = []; let got = 0;
+  for (;;) { const {done, value} = await reader.read(); if (done) break; parts.push(value); got += value.length; $('#loadTxt').textContent = `Loading the lake… ${(got / 1e6).toFixed(1)} MB`; $('#ldFill').style.width = Math.min(100, got / total * 100).toFixed(0) + '%'; }
+  S = JSON.parse(await new Blob(parts).text());
+  $('#loadTxt').textContent = 'Building the terrain…';
+  N = S.n; PXKM = S.px_m / 1000;
+  const hq = await dec(S.height_dm); H = new Float32Array(hq.length); for (let i = 0; i < hq.length; i++) H[i] = hq[i] / 10;
+  LAKE = await dec(S.lake.h_q); ARM = await dec(S.lake.arm); [LNY, LNX] = S.lake.h_q.shape;
+  S._cells = await dec(S.lattice.cells); S._phi = await dec(S.lattice.phi); S._zoc = await dec(S.lattice.zone_of_cell);
+  S._em = await dec(S.emitted_cell_q); S._arrZ = await dec(S.arrived_zone);
+  for (const k in S.storms) { const s = S.storms[k]; s._w = await dec(s.wind); s._e = await dec(s.e_zone); s._a = await dec(s.arrival); }
+}
+
+// ---------- geometry helpers ----------
+const pxToWorld = (px, py) => [(px - N / 2) * PXKM, (py - N / 2) * PXKM];
+function hAt(px, py) {
+  px = Math.min(Math.max(px, 0), N - 1.001); py = Math.min(Math.max(py, 0), N - 1.001);
+  const x = px | 0, y = py | 0, fx = px - x, fy = py - y, i = y * N + x;
+  return (H[i] * (1 - fx) + H[i + 1] * fx) * (1 - fy) + (H[i + N] * (1 - fx) + H[i + N + 1] * fx) * fy;
+}
+const yOf = h => (h - H0) / 1000 * VE;
+function utmToPx(X, Y) { return [(X - S.extent_utm[0]) / S.px_m, (S.extent_utm[3] - Y) / S.px_m]; }
+function lakeBed(X, Y) { // lakebed height (m) at UTM point, or Infinity off the lakebed
+  const c = Math.floor((X - S.lake.origin_utm[0]) / 100), r = Math.floor((S.lake.origin_utm[1] - Y) / 100);
+  if (c < 0 || r < 0 || c >= LNX || r >= LNY) return Infinity;
+  const q = LAKE[r * LNX + c]; return q === 255 ? Infinity : S.lake.h0_m + q * S.lake.dh_m;
+}
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({antialias: true, powerPreference: 'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio, isSmall ? 1.5 : 2));
+$('#stage').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.5, 2500);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.07; controls.maxPolarAngle = 1.42; controls.minDistance = 12; controls.maxDistance = 320;
+const U = {uTime: {value: 0}, uSun: {value: SUN}, uLevel: {value: 1277.7}, uDust: {value: 0}, uSources: {value: 1}};
+
+const GLSL_COMMON = `
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);vec2 u=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*noise(p);p*=2.03;a*=.5;}return s;}
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+uniform vec3 uSun; uniform float uDust;
+vec3 skyCol(vec3 d){
+  float y=max(d.y,-.05);
+  vec3 zen=mix(lin(vec3(.16,.33,.60)),lin(vec3(.30,.36,.46)),uDust);
+  vec3 hor=mix(lin(vec3(.66,.74,.82)),lin(vec3(.88,.70,.48)),uDust);
+  vec3 c=mix(hor,zen,pow(clamp(y*1.6,0.,1.),.55));
+  float s=max(dot(d,uSun),0.);
+  c+=lin(vec3(1.,.80,.55))*(pow(s,6.)*.45+pow(s,700.)*6.);
+  return c;
+}
+vec3 fogCol(){return mix(lin(vec3(.66,.74,.82)),lin(vec3(.88,.70,.48)),uDust);}
+vec3 tonemap(vec3 c){c*=.92;vec3 a=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);return pow(clamp(a,0.,1.),vec3(1./2.2));}
+`;
+
+// sky
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, uniforms: U,
+  vertexShader: `varying vec3 vW;void main(){vW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);}`,
+  fragmentShader: GLSL_COMMON + `uniform float uTime;varying vec3 vW;void main(){vec3 d=normalize(vW-cameraPosition);vec3 c=skyCol(d);
+    if(d.y>0.){vec2 q=d.xz/(d.y+.12)*1.6+vec2(uTime*.004,0.);float cl=smoothstep(.52,.78,fbm(q))*smoothstep(.0,.25,d.y);
+    vec3 cc=mix(lin(vec3(.96,.93,.88)),lin(vec3(.70,.66,.62)),smoothstep(.6,.9,fbm(q*1.7+4.)));c=mix(c,cc*(1.-uDust*.3),cl*.75);}
+    c=mix(c,fogCol(),smoothstep(.12,-.02,d.y));gl_FragColor=vec4(tonemap(c),1.);}`
+}));
+scene.add(sky);
+
+function build() {
+  // terrain mesh
+  const G = isSmall ? 321 : 641, W = N * PXKM;
+  const pos = new Float32Array(G * G * 3), uv = new Float32Array(G * G * 2), hm = new Float32Array(G * G);
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+    const k = j * G + i, px = i / (G - 1) * (N - 1), py = j / (G - 1) * (N - 1), h = hAt(px, py);
+    const [x, z] = pxToWorld(px + 0.5, py + 0.5);
+    pos[k * 3] = x; pos[k * 3 + 1] = yOf(h); pos[k * 3 + 2] = z; uv[k * 2] = (px + 0.5) / N; uv[k * 2 + 1] = (py + 0.5) / N; hm[k] = h;
+  }
+  const idx = new Uint32Array((G - 1) * (G - 1) * 6); let t = 0;
+  for (let j = 0; j < G - 1; j++) for (let i = 0; i < G - 1; i++) { const a = j * G + i, b = a + 1, c = a + G, d = c + 1; idx.set([a, c, b, b, c, d], t); t += 6; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('aH', new THREE.BufferAttribute(hm, 1));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
+
+  // lake texture: R bed height (0.1 m steps, 255 = not lakebed), G north arm, B south arm, A lakebed cell dust share
+  const lk = new Uint8Array(LNX * LNY * 4);
+  for (let i = 0; i < LNX * LNY; i++) { lk[i * 4] = LAKE[i]; lk[i * 4 + 1] = ARM[i] === 1 ? 255 : 0; lk[i * 4 + 2] = ARM[i] === 2 ? 255 : 0; lk[i * 4 + 3] = 255; }
+  const tLake = new THREE.DataTexture(lk, LNX, LNY, THREE.RGBAFormat); tLake.magFilter = tLake.minFilter = THREE.LinearFilter; tLake.needsUpdate = true;
+  // cell texture on the 1 km lattice: R surface erodible fraction, G modeled emission at this level
+  const L = S.lattice; S._cellTex = new Uint8Array(L.nx * L.ny * 4);
+  for (let k = 0; k < S._cells.length; k++) { const c = S._cells[k]; S._cellTex[c * 4] = S._phi[k]; S._cellTex[c * 4 + 3] = 255; }
+  const tCell = new THREE.DataTexture(S._cellTex, L.nx, L.ny, THREE.RGBAFormat); tCell.magFilter = tCell.minFilter = THREE.LinearFilter; tCell.needsUpdate = true; S._tCell = tCell;
+  // valley mask: R fill, G outline
+  const VR = 1024, cv = document.createElement('canvas'); cv.width = cv.height = VR; const g = cv.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, VR, VR);
+  const path = new Path2D(); for (const ring of S.valley_px) { ring.forEach(([x, y], i) => i ? path.lineTo(x * VR / N, y * VR / N) : path.moveTo(x * VR / N, y * VR / N)); path.closePath(); }
+  g.fillStyle = '#f00'; g.fill(path);
+  const md = g.getImageData(0, 0, VR, VR).data; VMASK = new Uint8Array(VR * VR); for (let i = 0; i < VR * VR; i++) VMASK[i] = md[i * 4];
+  g.globalCompositeOperation = 'lighter'; g.strokeStyle = '#0f0'; g.lineWidth = 3; g.filter = 'blur(1.2px)'; g.stroke(path); g.filter = 'none';
+  const tValley = new THREE.CanvasTexture(cv); tValley.flipY = false;
+  // baked sun shadows
+  const tShadow = bakeShadow();
+
+  const W2 = N * S.px_m, lo = S.lake.origin_utm;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: Object.assign(U, {tLake: {value: tLake}, tCell: {value: tCell}, tValley: {value: tValley}, tShadow: {value: tShadow},
+      uLakeScale: {value: new THREE.Vector2(W2 / (LNX * 100), W2 / (LNY * 100))},
+      uLakeOff: {value: new THREE.Vector2((S.extent_utm[0] - lo[0]) / (LNX * 100), (lo[1] - S.extent_utm[3]) / (LNY * 100))}}),
+    vertexShader: `attribute float aH;varying vec3 vW;varying vec3 vN;varying vec2 vUv;varying float vH;
+      void main(){vUv=uv;vH=aH;vN=normal;vW=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.);}`,
+    fragmentShader: GLSL_COMMON + `
+      uniform sampler2D tLake,tCell,tValley,tShadow;uniform vec2 uLakeScale,uLakeOff;uniform float uLevel,uTime,uSources;
+      varying vec3 vW;varying vec3 vN;varying vec2 vUv;varying float vH;
+      float cellular(vec2 p){vec2 i=floor(p),f=fract(p);float d=1.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);vec2 r=o+vec2(hash(i+o),hash(i+o+17.))-f;d=min(d,dot(r,r));}return sqrt(d);}
+      void main(){
+        vec3 n=normalize(vN);vec3 V=normalize(cameraPosition-vW);vec2 p=vW.xz;
+        vec2 luv=vUv*uLakeScale+uLakeOff;bool inL=luv.x>0.&&luv.y>0.&&luv.x<1.&&luv.y<1.;
+        vec4 lk=inL?texture2D(tLake,luv):vec4(1.,0.,0.,1.);vec4 cell=inL?texture2D(tCell,luv):vec4(0.);
+        float q=lk.r*255.;float bed=1270.+q*.1;bool lakebed=q<250.;float depth=uLevel-bed;
+        float slope=1.-n.y;float nz=fbm(p*.9);float nz2=fbm(p*4.1);float nz3=noise(p*22.);
+        // land
+        vec3 desert=mix(lin(vec3(.68,.60,.46)),lin(vec3(.60,.57,.43)),smoothstep(.3,.75,nz))*(.92+.16*nz3);
+        vec3 sage=mix(lin(vec3(.50,.51,.36)),lin(vec3(.40,.43,.30)),nz2);
+        vec3 forest=mix(lin(vec3(.20,.27,.17)),lin(vec3(.30,.35,.22)),nz2);
+        vec3 rock=mix(lin(vec3(.50,.46,.41)),lin(vec3(.62,.57,.50)),nz2);
+        vec3 col=mix(desert,sage,smoothstep(1380.,1650.,vH+nz*90.));
+        float northFace=smoothstep(.1,-.4,n.z/(length(n.xz)+1e-3));
+        col=mix(col,forest,smoothstep(1950.,2250.,vH+nz*200.)*(1.-smoothstep(3050.,3250.,vH))*(.45+.55*northFace)*smoothstep(.75,.35,slope));
+        col=mix(col,rock,smoothstep(.45,.75,slope+nz2*.15));
+        float snow=smoothstep(2800.,3000.,vH+nz*260.-northFace*180.)*smoothstep(.8,.55,slope);
+        col=mix(col,lin(vec3(.93,.94,.96)),snow);
+        // valley (receptor): city texture on the valley floor
+        vec4 vm=texture2D(tValley,vUv);float urban=vm.r*smoothstep(1700.,1450.,vH);
+        float grid=max(step(.9,fract(p.x*2.+nz2*.05)),step(.9,fract(p.y*2.+nz2*.05)))*smoothstep(90.,30.,length(vW-cameraPosition));
+        vec3 city=mix(lin(vec3(.56,.55,.52)),lin(vec3(.44,.48,.38)),smoothstep(.4,.75,nz2));city=mix(city,lin(vec3(.64,.63,.60)),grid*.22);
+        col=mix(col,city,urban*.7);
+        // exposed lakebed
+        if(lakebed){
+          float phi=cell.r;float poly=cellular(p*9.);
+          vec3 crust=mix(lin(vec3(.90,.89,.85)),lin(vec3(.76,.74,.69)),smoothstep(.05,.32,poly));
+          vec3 mud=mix(lin(vec3(.62,.58,.50)),lin(vec3(.52,.49,.42)),nz2);
+          vec3 silt=mix(lin(vec3(.80,.68,.50)),lin(vec3(.70,.58,.42)),nz2);
+          float crustMask=smoothstep(.40,.70,fbm(p*.45+3.))*(1.-smoothstep(.05,.25,phi))*.85;
+          vec3 bedc=mix(mud,crust,crustMask);
+          float crack=smoothstep(.06,.0,abs(cellular(p*26.)-.55)*.4+.0)*.0+smoothstep(.12,.02,1.-cellular(p*26.));
+          vec3 siltc=silt*(1.-.18*smoothstep(.75,.95,cellular(p*30.)));
+          bedc=mix(bedc,siltc,smoothstep(.04,.30,phi+(nz-.5)*.12));
+          float above=-depth;
+          bedc=mix(lin(vec3(.40,.37,.31)),bedc,smoothstep(.0,.4,above));
+          bedc=mix(bedc,col,smoothstep(4.,9.,above)*.85);
+          float em=cell.g*uSources;
+          bedc=mix(bedc,lin(vec3(.86,.56,.30)),em*.18);
+          col=mix(col,bedc,smoothstep(250.,240.,q));
+        }
+        float sh=texture2D(tShadow,vUv).r;
+        float diff=max(dot(n,uSun),0.)*sh;
+        vec3 sunC=lin(vec3(1.,.88,.70))*1.9;vec3 amb=mix(lin(vec3(.30,.32,.36)),lin(vec3(.46,.54,.66)),n.y*.5+.5)*.42;
+        vec3 lit=col*(sunC*diff+amb);
+        // water
+        if(lakebed&&depth>0.){
+          float nw=lk.g/(lk.g+lk.b+1.);
+          vec3 deepS=lin(vec3(.07,.30,.38)),shallS=lin(vec3(.28,.60,.58));
+          vec3 deepN=lin(vec3(.70,.28,.32)),shallN=lin(vec3(.92,.56,.48));
+          float dd=1.-exp(-depth/2.2);
+          vec3 wc=mix(mix(shallS,deepS,dd),mix(shallN,deepN,dd),nw);
+          vec2 wp=p*3.;float t=uTime*.25;
+          float hx=noise(wp+vec2(t,t*.6))-noise(wp*1.9-vec2(t*.8,-t*.4));float hz=noise(wp.yx*1.3+vec2(-t*.7,t))-noise(wp*2.3+vec2(t*.5,t*.9));
+          float wd=clamp(length(vW-cameraPosition)/60.,.25,1.);vec3 wn=normalize(vec3(hx*.07*wd,1.,hz*.07*wd));
+          float fres=.02+.98*pow(1.-max(dot(wn,V),0.),5.);
+          vec3 R=reflect(-V,wn);
+          vec3 refl=skyCol(normalize(vec3(R.x,abs(R.y),R.z)));
+          vec3 body=wc*(sunC*max(uSun.y,0.)*.55+amb);
+          vec3 wcol=mix(body,refl,clamp(fres,0.,1.)*.85);
+          wcol+=lin(vec3(1.,.9,.7))*pow(max(dot(R,uSun),0.),350.)*6.;
+          float clear=exp(-depth/.35);
+          wcol=mix(wcol,lit,clear*.55);
+          float foam=smoothstep(.06,.0,depth)*(.5+.5*noise(p*40.+uTime*.3));
+          wcol=mix(wcol,lin(vec3(.95,.95,.92))*(sunC*.4+amb),foam*.6);
+          lit=wcol;
+        }
+        // valley outline glow
+        lit=mix(lit,lin(vec3(1.,.82,.45))*1.8,vm.g*.85);
+        // fog and map-edge fade
+        float dist=length(vW-cameraPosition);float f=1.-exp(-pow(dist*(.0022+uDust*.0025),2.))*.97;
+        float edge=min(min(vUv.x,1.-vUv.x),min(vUv.y,1.-vUv.y));
+        f=max(f,1.-smoothstep(.0,.09,edge));
+        lit=mix(lit,fogCol(),f);
+        gl_FragColor=vec4(tonemap(lit),1.);
+      }`
+  });
+  scene.add(new THREE.Mesh(geo, mat));
+  buildParticles();
+  buildLabels();
+}
+
+function bakeShadow() {
+  const R = isSmall ? 384 : 512, st = N / R, hw = new Float32Array(R * R), out = new Uint8Array(R * R * 4);
+  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) hw[j * R + i] = yOf(hAt(i * st, j * st));
+  const hl = Math.hypot(SUN.x, SUN.z), sx = SUN.x / hl, sz = SUN.z / hl, rise = SUN.y / hl * st * PXKM;
+  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
+    const h0 = hw[j * R + i] + 0.004; let m = 0;
+    for (let k = 1; k < 140; k++) {
+      const x = Math.round(i + sx * k), y = Math.round(j + sz * k); if (x < 0 || y < 0 || x >= R || y >= R) break;
+      const e = hw[y * R + x] - (h0 + rise * k); if (e > m) m = e; if (h0 + rise * k > 12) break;
+    }
+    const v = 255 * (1 - Math.min(1, m / 0.12)) * 0.85 + 38; const o = (j * R + i) * 4; out[o] = out[o + 1] = out[o + 2] = Math.min(255, v); out[o + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(out, R, R, THREE.RGBAFormat); tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true; return tex;
+}
+
+// ---------- particles ----------
+let P, pGeo, pPos, pAlpha, pHot, pSeed, pAge, pLife, pAgl, pVz, pAlive, pNext = 0;
+function buildParticles() {
+  pGeo = new THREE.BufferGeometry();
+  pPos = new Float32Array(MAX_P * 3); pAlpha = new Float32Array(MAX_P); pHot = new Float32Array(MAX_P); pSeed = new Float32Array(MAX_P);
+  pAge = new Float32Array(MAX_P); pLife = new Float32Array(MAX_P); pAgl = new Float32Array(MAX_P); pVz = new Float32Array(MAX_P); pAlive = new Uint8Array(MAX_P);
+  for (let i = 0; i < MAX_P; i++) { pSeed[i] = Math.random(); pPos[i * 3 + 1] = -999; }
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
+  pGeo.setAttribute('aA', new THREE.BufferAttribute(pAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+  pGeo.setAttribute('aHot', new THREE.BufferAttribute(pHot, 1).setUsage(THREE.DynamicDrawUsage));
+  pGeo.setAttribute('aSeed', new THREE.BufferAttribute(pSeed, 1));
+  const vs = (size, keep) => `attribute float aA,aHot,aSeed;varying float vA,vHot,vF;uniform float uDust;
+    void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;float k=step(aSeed,${keep});
+    gl_PointSize=k*${size}*(0.6+aSeed*.8)*${renderer.getPixelRatio().toFixed(2)}*300./max(-mv.z,1.);vA=aA*k;vHot=aHot;vF=1.-exp(-pow(-mv.z*.0022,2.));}`;
+  const fs = (alpha) => GLSL_COMMON + `varying float vA,vHot,vF;void main(){vec2 c=gl_PointCoord-.5;float r=length(c)*2.;float a=exp(-r*r*3.5)*(1.-r*r)*vA*${alpha};if(r>1.||a<.002)discard;
+    vec3 col=mix(lin(vec3(.80,.64,.44)),lin(vec3(1.,.52,.22)),vHot)*(1.05+vHot*.9);col=mix(col,fogCol(),vF*.7);gl_FragColor=vec4(tonemap(col),a);}`;
+  const mk = (size, keep, alpha) => new THREE.Points(pGeo, new THREE.ShaderMaterial({uniforms: U, vertexShader: vs(size, keep), fragmentShader: fs(alpha), transparent: true, depthWrite: false}));
+  const haze = mk('40.0', '0.45', '0.055'); const fine = mk('1.5', '1.0', '0.32');
+  haze.frustumCulled = fine.frustumCulled = false; haze.renderOrder = 1; fine.renderOrder = 2;
+  scene.add(haze, fine);
+}
+
+function setLevelData() {
+  li = S.levels.findIndex(v => Math.abs(v - levelFt) < 1e-6); if (li < 0) li = 0;
+  const L = S.lattice, nc = S._cells.length, em = S._em.subarray(li * nc, (li + 1) * nc);
+  for (let k = 0; k < nc; k++) S._cellTex[S._cells[k] * 4 + 1] = em[k];
+  S._tCell.needsUpdate = true;
+  const nz = S.zone_region.length; zoneCells = Array.from({length: nz}, () => []); zoneCum = Array.from({length: nz}, () => []);
+  for (let k = 0; k < nc; k++) { const z = S._zoc[k], w = (em[k] / 255) ** 2; if (w > 0) { zoneCells[z].push(k); zoneCum[z].push((zoneCum[z].at(-1) || 0) + w); } }
+  setStormData();
+  updateHud();
+}
+let loopStart = 0;
+const STORM_NOTE = {apr5: 'Before dawn on April 5, north-northwest winds near 15 m/s swept the lake for about two hours and sent a short, sharp burst of dust into the valley. (This replay uses 10 m winds only.)',
+  may3: 'A cold front crossed the lake around 9 pm on May 2. Winds swung to the north-northwest at about 16 m/s and carried lakebed dust south into the valley overnight.',
+  may20: 'North winds of 13–15 m/s blew down the lake through the evening of May 19, carrying dust into the valley for several hours.'};
+function setStormData() {
+  const s = S.storms[storm], [nl, nt, nz] = s.e_zone.shape;
+  stormHours = s.hours; stormE = s._e.subarray(li * nt * nz, (li + 1) * nt * nz); stormArr = s._a.subarray(li * nt, (li + 1) * nt); stormW = s._w;
+  const e0 = s._e.subarray(0, nt * nz); let first = 0;
+  for (let t = 0; t < nt; t++) { let e = 0; for (let z = 0; z < nz; z++) e += e0[t * nz + z]; if (e > 500) { first = t; break; } }
+  loopStart = Math.max(0, first - 1.5); $('#stormNote').textContent = STORM_NOTE[storm];
+}
+
+function windAt(u, v, frac, t) { // m/s east, north at scene uv, height fraction 0 (10 m) .. 1 (800 hPa)
+  const nt = stormHours.length, i0 = Math.min(Math.floor(t), nt - 1), i1 = Math.min(i0 + 1, nt - 1), ft = Math.min(Math.max(t - i0, 0), 1);
+  const gx = Math.min(Math.max(u * 64 - .5, 0), 62.999), gy = Math.min(Math.max(v * 64 - .5, 0), 62.999), x = gx | 0, y = gy | 0, fx = gx - x, fy = gy - y;
+  let ue = 0, vn = 0;
+  for (const [ti, wt] of [[i0, 1 - ft], [i1, ft]]) for (const [lv, wl] of [[0, 1 - frac], [1, frac]]) {
+    const w = wt * wl; if (w === 0) continue;
+    for (let c = 0; c < 2; c++) {
+      const b = ((ti * 2 + lv) * 2 + c) * 4096, a = stormW;
+      const val = ((a[b + y * 64 + x] * (1 - fx) + a[b + y * 64 + x + 1] * fx) * (1 - fy) + (a[b + (y + 1) * 64 + x] * (1 - fx) + a[b + (y + 1) * 64 + x + 1] * fx) * fy) / 2;
+      if (c === 0) ue += w * val; else vn += w * val;
+    }
+  }
+  return [ue, vn];
+}
+
+let spawnAcc = 0;
+function spawn(dtSim) {
+  const nt = stormHours.length, nz = S.zone_region.length, hi = Math.min(Math.floor(simT), nt - 1);
+  const e = stormE.subarray(hi * nz, (hi + 1) * nz); let tot = 0; for (let z = 0; z < nz; z++) tot += e[z];
+  spawnAcc += tot / MASS_PP * dtSim; let n = Math.floor(spawnAcc); spawnAcc -= n; n = Math.min(n, 2500);
+  const lv = waterM, L = S.lattice;
+  for (let s = 0; s < n; s++) {
+    let r = Math.random() * tot, z = 0; while (z < nz - 1 && r > e[z]) { r -= e[z]; z++; }
+    const cum = zoneCum[z]; if (!cum.length) continue;
+    const rr = Math.random() * cum.at(-1); let a = 0, b = cum.length - 1; while (a < b) { const m = (a + b) >> 1; if (cum[m] < rr) a = m + 1; else b = m; }
+    const c = S._cells[zoneCells[z][a]], iy = Math.floor(c / L.nx), ix = c % L.nx;
+    let X, Y, ok = false;
+    for (let tr = 0; tr < 5 && !ok; tr++) { X = L.x0 + (ix + Math.random()) * 1000; Y = L.y1 - (iy + Math.random()) * 1000; const bd = lakeBed(X, Y); ok = bd < Infinity && bd > lv; }
+    if (!ok) continue;
+    const i = pNext; pNext = (pNext + 1) % MAX_P;
+    const [px, py] = utmToPx(X, Y), [wx, wz] = pxToWorld(px, py);
+    pPos[i * 3] = wx; pPos[i * 3 + 2] = wz; pAgl[i] = 5 + Math.random() * 40; pVz[i] = 150 + Math.random() * 700; pAge[i] = 0; pLife[i] = 3 + Math.random() * 4; pHot[i] = 0; pAlive[i] = 1;
+  }
+}
+
+function stepParticles(dtSim) {
+  const half = N * PXKM / 2, kxy = 3.6 * dtSim; // m/s -> km over dtSim hours
+  let live = 0;
+  for (let i = 0; i < MAX_P; i++) {
+    if (!pAlive[i]) continue;
+    pAge[i] += dtSim; if (pAge[i] > pLife[i]) { pAlive[i] = 0; pPos[i * 3 + 1] = -999; pAlpha[i] = 0; continue; }
+    let x = pPos[i * 3], z = pPos[i * 3 + 2]; const u = (x + half) / (2 * half), v = (z + half) / (2 * half);
+    if (u < 0 || v < 0 || u > 1 || v > 1) { pAlive[i] = 0; pPos[i * 3 + 1] = -999; pAlpha[i] = 0; continue; }
+    pAgl[i] = Math.min(pAgl[i] + pVz[i] * dtSim * (1 - pAgl[i] / 1800), 1800);
+    const [ue, vn] = windAt(u, v, Math.min(pAgl[i] / 1500, 1), simT);
+    x += (ue + (Math.random() - .5) * 6) * kxy; z -= (vn + (Math.random() - .5) * 6) * kxy;
+    const px = (x / PXKM) + N / 2, py = (z / PXKM) + N / 2;
+    pPos[i * 3] = x; pPos[i * 3 + 2] = z; pPos[i * 3 + 1] = yOf(hAt(px, py) + pAgl[i]);
+    const vr = 1024 / N, inV = VMASK[(Math.min(Math.max(py * vr, 0), 1023) | 0) * 1024 + (Math.min(Math.max(px * vr, 0), 1023) | 0)] > 128;
+    pHot[i] = Math.min(1, Math.max(0, pHot[i] + (inV ? 2.5 : -1.2) * dtSim));
+    const a = pAge[i] / pLife[i]; pAlpha[i] = Math.min(1, pAge[i] * 4) * (1 - a * a); live++;
+  }
+  pGeo.attributes.position.needsUpdate = pGeo.attributes.aA.needsUpdate = pGeo.attributes.aHot.needsUpdate = true;
+  return live;
+}
+
+// ---------- labels ----------
+const LABS = [];
+function buildLabels() {
+  const kind = n => /Bay|arm/.test(n) ? 'feat' : /Range|Mountains/.test(n) ? 'mtn' : /Island|Point/.test(n) ? 'isl' : '';
+  for (const l of [...S.labels].sort((p, q) => PRIO.indexOf(p.name) - PRIO.indexOf(q.name))) {
+    const el = document.createElement('div'); el.className = 'lab ' + kind(l.name); el.textContent = l.name; $('#labels').appendChild(el);
+    const [x, z] = pxToWorld(l.px[0], l.px[1]); const h = hAt(l.px[0], l.px[1]);
+    LABS.push({el, v: new THREE.Vector3(x, yOf(Math.max(h, 1285)) + (kind(l.name) === 'mtn' ? 2.5 : 0.8), z)});
+  }
+}
+const tmp = new THREE.Vector3();
+const PRIO = ['Salt Lake City', 'Farmington Bay', 'Antelope Island', 'Gilbert Bay (south arm)', 'Gunnison Bay (north arm)', 'Bear River Bay', 'Ogden', 'Wasatch Range', 'Oquirrh Mountains', 'Stansbury Island', 'Promontory Point', 'West Valley City', 'Farmington'];
+function placeLabels() {
+  const w = innerWidth, h = innerHeight, boxes = [];
+  for (const L of LABS) {
+    tmp.copy(L.v).project(camera); const d = camera.position.distanceTo(L.v);
+    let vis = tmp.z < 1 && Math.abs(tmp.x) < 1.02 && Math.abs(tmp.y) < 1.02 && d < 260;
+    const x = (tmp.x + 1) / 2 * w, y = (1 - tmp.y) / 2 * h;
+    if (vis) {
+      L.w = L.w || L.el.offsetWidth || 90; const bx = [x - L.w / 2 - 4, y - 24, x + L.w / 2 + 4, y];
+      vis = !boxes.some(b => bx[0] < b[2] && bx[2] > b[0] && bx[1] < b[3] && bx[3] > b[1]); if (vis) boxes.push(bx);
+    }
+    L.el.style.display = vis ? '' : 'none';
+    if (vis) { L.el.style.left = x.toFixed(1) + 'px'; L.el.style.top = y.toFixed(1) + 'px'; L.el.style.opacity = Math.min(1, (260 - d) / 60).toFixed(2); }
+  }
+}
+
+// ---------- camera views ----------
+function placeWorld(lon, lat) { const l = S.labels.find(x => x.name === lon); return l ? pxToWorld(l.px[0], l.px[1]) : [0, 0]; }
+function views() {
+  const fb = placeWorld('Farmington Bay'), slc = placeWorld('Salt Lake City'), ant = placeWorld('Antelope Island');
+  return {
+    overview: {p: [-66, 42, -74], t: [22, 0, 24]},
+    farmington: {p: [fb[0] - 30, 20, fb[1] - 24], t: [fb[0] + 6, 0, fb[1] + 10]},
+    valley: {p: [slc[0] + 14, 7, slc[1] + 20], t: [ant[0] - 6, 1, ant[1] - 18]},
+    top: {p: [10, 235, 14], t: [10, 0, 10]}
+  };
+}
+let tween = null;
+function flyTo(name, dur = 2.2) {
+  const v = views()[name]; if (innerWidth < innerHeight && name !== 'top') v.p = [v.p[0] * 0.9, v.p[1] * 1.8, v.p[2] * 0.9]; tween = {t: 0, dur, p0: camera.position.clone(), t0: controls.target.clone(), p1: new THREE.Vector3(...v.p), t1: new THREE.Vector3(...v.t)};
+}
+
+// ---------- HUD ----------
+const LO = 4185, HI = 4210;
+const STORM_TABS = [['apr5', 'Apr 5', 'Pre-dawn'], ['may3', 'May 2–3', 'Overnight front'], ['may20', 'May 19', 'Evening']];
+let G = null, TL = null, dragging = false;
+function initHud() {
+  $('#tabs').innerHTML = STORM_TABS.map(([k, d, w]) => `<button role="tab" data-k="${k}" aria-selected="${k === storm}"><span class="td">${d}</span><b class="tt" id="tt_${k}"></b><span class="tw">${w}</span></button>`).join('');
+  $('#tabs').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.k !== storm) selectStorm(b.dataset.k); };
+  document.querySelector('.views').onclick = e => { const b = e.target.closest('button'); if (b) { flyTo(b.dataset.view); setView(b.dataset.view); } };
+  controls.addEventListener('start', () => { tween = null; setView(null); });
+  $('#play').onclick = () => { playing = !playing; $('#playIcon').setAttribute('d', playing ? 'M5 3h4v14H5zM11 3h4v14h-4z' : 'M6 3l11 7-11 7z'); $('#play').setAttribute('aria-label', playing ? 'Pause storm replay' : 'Play storm replay'); };
+  const seek = t => { simT = Math.min(Math.max(t, 0), stormHours.length - 0.02); clearParticles(); stormHud(); };
+  $('#tl').onclick = e => { if (!TL) return; const r = $('#tl').getBoundingClientRect(); seek(((e.clientX - r.left) / r.width * TL.W - TL.l) / TL.bw); };
+  $('#tl').onkeydown = e => { const d = {ArrowRight: 1, ArrowLeft: -1}[e.key]; if (d) { seek(Math.floor(simT) + d); e.preventDefault(); } };
+  // compass
+  let c = '<circle r="29" class="c-face"/>';
+  for (let i = 0; i < 16; i++) { if (i % 4 === 0) continue; const a = i * Math.PI / 8, r0 = i % 2 ? 26 : 23.5; c += `<line x1="${(Math.sin(a) * r0).toFixed(1)}" y1="${(-Math.cos(a) * r0).toFixed(1)}" x2="${(Math.sin(a) * 29).toFixed(1)}" y2="${(-Math.cos(a) * 29).toFixed(1)}" class="c-tick"/>`; }
+  c += ['N', 'E', 'S', 'W'].map((t, i) => `<text x="${(Math.sin(i * Math.PI / 2) * 23.5).toFixed(1)}" y="${(-Math.cos(i * Math.PI / 2) * 23.5 + 2.7).toFixed(1)}" class="c-txt">${t}</text>`).join('');
+  $('#compass').innerHTML = c + '<g id="needle"><path d="M0 -17 L5 6 L0 3 L-5 6Z" class="c-needle"/></g><circle r="2" class="c-hub"/>';
+  // staff gauge
+  const gs = $('#gauge');
+  const ftAt = e => { const r = gs.getBoundingClientRect(), py = (e.clientY - r.top) / r.height * G.H; return LO + (G.bot - py) / (G.bot - G.top) * (HI - LO); };
+  gs.addEventListener('pointerdown', e => { if (!G) return; const hit = e.target.closest('[data-v]'); if (hit) { setLevel(+hit.dataset.v); return; } dragging = true; gs.setPointerCapture(e.pointerId); setLevel(ftAt(e)); });
+  gs.addEventListener('pointermove', e => { if (dragging) setLevel(ftAt(e)); });
+  const end = () => { dragging = false; }; gs.addEventListener('pointerup', end); gs.addEventListener('pointercancel', end);
+  gs.addEventListener('keydown', e => {
+    const d = {ArrowUp: .25, ArrowRight: .25, ArrowDown: -.25, ArrowLeft: -.25, PageUp: 1, PageDown: -1}[e.key];
+    if (d !== undefined) setLevel(levelFt + d); else if (e.key === 'Home') setLevel(LO); else if (e.key === 'End') setLevel(HI); else return;
+    e.preventDefault();
+  });
+  $('#aboutBtn').onclick = () => { $('#about').hidden = false; $('#aboutClose').focus(); };
+  $('#aboutClose').onclick = () => { $('#about').hidden = true; };
+  $('#about').onclick = e => { if (e.target.id === 'about') $('#about').hidden = true; };
+  addEventListener('keydown', e => { if (e.key === 'Escape') $('#about').hidden = true; });
+  $('#more').onclick = () => { const o = $('#panel').classList.toggle('open'); $('#more').textContent = o ? 'Less detail' : 'More detail'; $('#more').setAttribute('aria-expanded', o); resize(); };
+}
+function setView(v) { document.querySelectorAll('.views button').forEach(b => b.classList.toggle('on', b.dataset.view === v)); }
+function selectStorm(k) {
+  storm = k; setStormData(); simT = loopStart; clearParticles();
+  document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.k === k));
+  drawTimeline(); stormHud();
+}
+function clearParticles() { pAlive.fill(0); pAlpha.fill(0); for (let i = 0; i < MAX_P; i++) pPos[i * 3 + 1] = -999; }
+function setLevel(v, force) {
+  const nv = Math.min(HI, Math.max(LO, Math.round(v * 4) / 4)); if (nv === levelFt && !force) return;
+  levelFt = nv; targetM = ftToM(levelFt); setLevelData();
+}
+const fmtFt = v => fmt(v, v % 1 ? (v * 4 % 2 ? 2 : 1) : 0);
+function updateHud() {
+  const R = S.R_t[li], base = S.R_t[S.levels.indexOf(S.low_2022_ft)], atLow = Math.abs(levelFt - S.low_2022_ft) < 1e-6;
+  $('#lvl').textContent = fmtFt(levelFt);
+  const [txt, col] = atLow ? ['2022 record low<span class="dt"> · Nov 7</span>', 'var(--red)'] : levelFt < S.low_2022_ft ? ['Below the 2022 low', 'var(--red)'] :
+    levelFt < S.healthy_ft[0] ? ['Below the healthy range', 'var(--dust)'] : levelFt <= S.healthy_ft[1] ? ['In the healthy range', 'var(--green)'] : ['Above the healthy range', 'var(--water)'];
+  $('#tagTxt').innerHTML = txt; $('#tag i').style.background = col;
+  $('#dust').textContent = fmtT(R);
+  const A = S.R_As_kg[li]; $('#as').textContent = (A >= 100 ? fmt(A) : A >= 1 ? fmt(A, 1) : fmt(A, 2)) + ' kg';
+  const ch = (R / base - 1) * 100;
+  $('#chg').textContent = atLow ? 'baseline' : (ch < 0 ? `${fmt(-ch)}% less` : `${fmt(ch)}% more`);
+  $('#chg').style.color = atLow ? '' : ch < -0.5 ? 'var(--green)' : ch > 0.5 ? 'var(--red)' : '';
+  $('#exp').textContent = fmt(S.exposed_km2[li]) + ' km²';
+  const maxR = Math.max(...S.R_t);
+  $('#meterFill').style.width = (R / maxR * 100).toFixed(1) + '%'; $('#meterLow').style.left = (base / maxR * 100).toFixed(1) + '%'; $('#meterTxt').textContent = fmtT(base) + ' t';
+  const en = S.ensemble.find(e => Math.abs(e.level - levelFt) < 1e-6);
+  $('#range').textContent = en ? (en.level === S.low_2022_ft ? 'The exact amount is uncertain, but in all 200 model runs a higher lake meant less dust.' :
+    `Across 200 model runs: ${fmt(en.red_p05 * 100)}–${fmt(en.red_p95 * 100)}% less than at the 2022 low.`) : 'Best estimate. Ranges across 200 runs were computed at 4,188.5, 4,192, 4,195, 4,198 and 4,205 ft.';
+  // regions
+  const nz = S.zone_region.length, arr = S._arrZ.subarray(li * nz, (li + 1) * nz), byR = S.regions.map(() => 0);
+  arr.forEach((v, z) => byR[S.zone_region[z]] += v); const tot = byR.reduce((a, b) => a + b, 0) || 1;
+  $('#regions').innerHTML = S.regions.map((n, i) => ({n, s: byR[i] / tot})).sort((a, b) => b.s - a.s)
+    .map((r, i) => `<div class="reg${i ? '' : ' top'}"><span>${r.n}</span><b>${fmt(r.s * 100)}%</b><div class="bar"><span style="width:${(r.s * 100).toFixed(1)}%"></span></div></div>`).join('');
+  // storm tabs: tonnes reaching the valley in each storm at this level
+  for (const [k] of STORM_TABS) { const s = S.storms[k], nt = s.hours.length; let a = 0; for (let t = 0; t < nt; t++) a += s._a[li * nt + t]; $('#tt_' + k).textContent = fmtT(a / 1000) + ' t'; }
+  const gs = $('#gauge'); gs.setAttribute('aria-valuenow', levelFt); gs.setAttribute('aria-valuetext', fmtFt(levelFt) + ' feet');
+  gaugeTag(); drawChart(); drawTimeline();
+}
+
+// staff gauge: white board with E graduations, water rising from the bottom
+function drawGauge() {
+  const svg = $('#gauge'), W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+  const nar = W < 120, bx0 = nar ? 20 : 46, bx1 = nar ? W - 20 : 100, top = 12, bot = H - 12, ppf = (bot - top) / (HI - LO);
+  const y = f => bot - (f - LO) * ppf, bw = bx1 - bx0;
+  G = {W, H, nar, bx0, bx1, top, bot, y};
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  let s = `<defs><clipPath id="gclip"><rect x="${bx0}" y="${top}" width="${bw}" height="${bot - top}"/></clipPath></defs>`;
+  s += `<rect x="${bx0 - 3}" y="${top - 4}" width="${bw + 6}" height="${bot - top + 8}" class="g-post"/><rect x="${bx0}" y="${top}" width="${bw}" height="${bot - top}" fill="#f8f6ef"/>`;
+  for (let f = LO; f < HI; f++) {
+    const left = f % 2 === 0, y0 = y(f);
+    if (ppf >= 9) {
+      const gh = Math.min(ppf * 0.62, 28), pr = gh / 5, ew = bw * 0.46, ex = left ? bx0 + 3 : bx1 - 3 - ew, sx = left ? ex : ex + ew - pr * 1.2;
+      s += `<rect x="${sx.toFixed(1)}" y="${(y0 - gh).toFixed(1)}" width="${(pr * 1.2).toFixed(1)}" height="${gh.toFixed(1)}" class="g-e"/>`;
+      for (const k of [0, 2, 4]) s += `<rect x="${ex.toFixed(1)}" y="${(y0 - gh + k * pr).toFixed(1)}" width="${ew.toFixed(1)}" height="${pr.toFixed(1)}" class="g-e"/>`;
+      if (!nar || f % 5 === 0) s += `<text x="${left ? bx1 - 4 : bx0 + 4}" y="${(y0 - gh * 0.3).toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" class="g-num" style="font-size:${Math.min(Math.max(ppf * 0.5, 8), 13).toFixed(1)}px">${String(f).slice(2)}</text>`;
+    } else {
+      s += `<line x1="${left ? bx0 : bx1 - bw * .4}" x2="${left ? bx0 + bw * .4 : bx1}" y1="${y0}" y2="${y0}" stroke="#18212b" stroke-width="2"/>`;
+      if (f % 5 === 0) s += `<text x="${bx0 + bw / 2}" y="${y0 - 3}" text-anchor="middle" class="g-num">${String(f).slice(2)}</text>`;
+    }
+    if (!nar && f % 5 === 0) s += `<text x="${bx1 + 7}" y="${(y0 + 3).toFixed(1)}" class="g-m">${fmt(f)}</text>`;
+  }
+  if (!nar) s += `<text x="${bx1 + 7}" y="${(y(HI) + 3).toFixed(1)}" class="g-m">${fmt(HI)}</text>`;
+  s += `<g clip-path="url(#gclip)"><path id="gWater" class="g-water"/><path id="gWave" class="g-wave"/></g>`;
+  // healthy range bracket
+  const h0 = y(S.healthy_ft[0]), h1 = y(S.healthy_ft[1]), bxk = bx0 - (nar ? 7 : 9), arm = nar ? 4 : 5;
+  s += `<g class="g-hit" data-v="${S.healthy_ft[0]}"><rect x="0" y="${h1}" width="${bx0 - 3}" height="${h0 - h1}" fill="transparent"/><path d="M${bxk + arm} ${h1} H${bxk} V${h0} H${bxk + arm}" class="g-hb"/>`;
+  if (!nar) s += `<text transform="translate(${bxk - 6} ${(h0 + h1) / 2}) rotate(-90)" text-anchor="middle" class="g-hbt">HEALTHY</text>`;
+  s += `</g>`;
+  // 2022 low
+  const yl = y(S.low_2022_ft);
+  s += `<g class="g-hit" data-v="${S.low_2022_ft}"><rect x="0" y="${yl - 12}" width="${bx0 - 3}" height="24" fill="transparent"/><line x1="${nar ? 6 : bx0 - 12}" x2="${bx1}" y1="${yl}" y2="${yl}" class="g-low"/>`;
+  if (!nar) s += `<text x="${bx0 - 14}" y="${yl - 2}" text-anchor="end" class="g-lowt">2022</text><text x="${bx0 - 14}" y="${yl + 8}" text-anchor="end" class="g-lowt">LOW</text>`;
+  s += `</g>`;
+  // level tag (moves with the chosen level)
+  s += `<g id="gTag" pointer-events="none"><line x1="${bx0}" x2="${bx1}" y1="0" y2="0" class="g-line"/>` +
+    (nar ? `<path d="M${bx1 + 3} 0 l11 -7 v14z" class="g-tag"/>` : `<path d="M${bx1 + 3} 0 l8 -9 h${W - bx1 - 14} v18 h-${W - bx1 - 14} z" class="g-tag"/><text id="gTagTxt" x="${(bx1 + 11 + (W - bx1 - 14) / 2).toFixed(1)}" y="4" text-anchor="middle" class="g-tagt"></text>`) + `</g>`;
+  svg.innerHTML = s; gaugeTag(); gaugeWater(levelFt, 0);
+}
+function gaugeTag() {
+  if (!G) return; $('#gTag').setAttribute('transform', `translate(0 ${G.y(levelFt).toFixed(1)})`);
+  const t = $('#gTagTxt'); if (t) t.textContent = fmtFt(levelFt);
+}
+function gaugeWater(ft, time) {
+  if (!G) return; const yw = G.y(ft), n = 10, bw = G.bx1 - G.bx0; let d = '';
+  for (let i = 0; i <= n; i++) d += `${i ? 'L' : 'M'}${(G.bx0 + i / n * bw).toFixed(1)} ${(yw + Math.sin(i * 1.4 + time * 2.4) * 1.4).toFixed(1)}`;
+  $('#gWave').setAttribute('d', d); $('#gWater').setAttribute('d', d + `L${G.bx1} ${G.bot + 4}L${G.bx0} ${G.bot + 4}Z`);
+}
+
+function drawChart() {
+  const svg = $('#chart'), W = svg.clientWidth, Ht = svg.clientHeight; if (!W || !Ht) return;
+  const m = {l: 30, r: 8, t: 6, b: 18};
+  const x = v => m.l + (v - LO) / (HI - LO) * (W - m.l - m.r), ymax = Math.ceil(Math.max(...S.R_t) / 100) * 100, y = v => Ht - m.b - v / ymax * (Ht - m.t - m.b);
+  const pts = S.levels.map((v, i) => `${x(v).toFixed(1)},${y(S.R_t[i]).toFixed(1)}`).join(' ');
+  const grid = [ymax / 2, ymax].map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" class="ch-grid"/><text x="${m.l - 5}" y="${y(v) + 3}" text-anchor="end" class="ch-txt">${fmt(v)}</text>`).join('');
+  const xt = [4185, 4195, 4205].map(v => `<line x1="${x(v)}" x2="${x(v)}" y1="${y(0)}" y2="${y(0) + 3}" class="ch-axis"/><text x="${x(v)}" y="${Ht - 3}" text-anchor="middle" class="ch-txt">${fmt(v)}</text>`).join('');
+  const cx = x(levelFt), cy = y(S.R_t[li]);
+  svg.innerHTML = `<rect x="${x(S.healthy_ft[0])}" y="${m.t}" width="${x(S.healthy_ft[1]) - x(S.healthy_ft[0])}" height="${Ht - m.t - m.b}" class="ch-band"/>${grid}
+    <polygon points="${x(LO)},${y(0)} ${pts} ${x(HI)},${y(0)}" class="ch-area"/><polyline points="${pts}" class="ch-line"/>
+    <line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" class="ch-axis"/>${xt}
+    <line x1="${x(S.low_2022_ft)}" x2="${x(S.low_2022_ft)}" y1="${m.t}" y2="${y(0)}" class="ch-low"/>
+    <line x1="${cx}" x2="${cx}" y1="${cy}" y2="${y(0)}" class="ch-drop"/><circle cx="${cx}" cy="${cy}" r="4.5" class="ch-pt"/>
+`;
+}
+
+// storm timeline: HYSPLIT arrival each hour at this level, dashed = same storm at the 2022 low
+function drawTimeline() {
+  const svg = $('#tl'), W = svg.clientWidth, Ht = svg.clientHeight; if (!W || !Ht || !stormArr) return;
+  const s = S.storms[storm], nt = stormHours.length, lo = S.levels.indexOf(S.low_2022_ft), ghost = s._a.subarray(lo * nt, (lo + 1) * nt);
+  const l = 1, r = 1, t = 3, b = 14, bw = (W - l - r) / nt, hh = Ht - t - b, ymax = Math.max(...ghost, ...stormArr) || 1;
+  const y = v => t + hh - v / ymax * hh, step = bw < 22 ? 3 : bw < 34 ? 2 : 1, t0 = new Date(stormHours[0]).getTime();
+  const fh = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', hour: 'numeric', hourCycle: 'h23'});
+  let bars = '', gh = '', ax = '';
+  for (let i = 0; i < nt; i++) {
+    const x = l + i * bw + 1, w = Math.max(bw - 2, 1).toFixed(1), ya = y(stormArr[i]), yg = y(ghost[i]);
+    bars += `<rect x="${x.toFixed(1)}" y="${ya.toFixed(1)}" width="${w}" height="${(t + hh - ya).toFixed(1)}"/>`;
+    if (ghost[i] > 0) gh += `<rect x="${(x + .5).toFixed(1)}" y="${(yg + .5).toFixed(1)}" width="${(+w - 1).toFixed(1)}" height="${Math.max(t + hh - yg - .5, 0).toFixed(1)}"/>`;
+    if (i % step === 0) { const hr = +fh.format(new Date(t0 + i * 3600e3)) % 24; ax += `<line x1="${(l + i * bw).toFixed(1)}" x2="${(l + i * bw).toFixed(1)}" y1="${t + hh}" y2="${t + hh + 3}" class="tl-tick"/><text x="${(l + i * bw + 2).toFixed(1)}" y="${Ht - 2}" class="tl-txt">${hr % 12 || 12}${hr < 12 ? 'a' : 'p'}</text>`; }
+  }
+  TL = {W, l, bw};
+  svg.setAttribute('viewBox', `0 0 ${W} ${Ht}`);
+  svg.innerHTML = `<defs><clipPath id="tlClip"><rect id="tlClipR" x="0" y="0" width="0" height="${Ht}"/></clipPath></defs>
+    <g class="tl-bars">${bars}</g><g class="tl-done" clip-path="url(#tlClip)">${bars}</g><g class="tl-ghost">${gh}</g>
+    <line x1="0" x2="${W}" y1="${t + hh}" y2="${t + hh}" class="tl-base"/>${ax}
+    <g id="tlHead"><line x1="0" x2="0" y1="0" y2="${t + hh}" class="tl-head"/><path d="M-4 0h8l-4 5z" class="tl-cap"/></g>`;
+  timelineHead();
+}
+function timelineHead() {
+  if (!TL) return; const x = TL.l + simT * TL.bw;
+  $('#tlClipR').setAttribute('width', Math.max(x, 0).toFixed(1)); $('#tlHead').setAttribute('transform', `translate(${x.toFixed(1)} 0)`);
+}
+
+const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+const CLOCK = new Intl.DateTimeFormat('en-US', {timeZone: 'America/Denver', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+let hudTick = 0;
+function stormHud() {
+  const nt = stormHours.length, now = new Date(new Date(stormHours[0]).getTime() + simT * 3600e3);
+  const p = Object.fromEntries(CLOCK.formatToParts(now).map(x => [x.type, x.value]));
+  $('#clock').innerHTML = `${p.weekday} ${p.month} ${p.day} · MDT<b>${p.hour}:${p.minute} ${p.dayPeriod}</b>`;
+  const lake = S.labels.find(l => l.name.startsWith('Gilbert')).px, [ue, vn] = windAt(lake[0] / N, lake[1] / N, 0, simT);
+  const sp = Math.hypot(ue, vn), from = (Math.atan2(-ue, -vn) * 180 / Math.PI + 360) % 360;
+  $('#windTxt').textContent = `Wind from the ${COMPASS[Math.round(from / 22.5) % 16]} · ${fmt(sp)} m/s (${fmt(sp * 2.237)} mph)`;
+  $('#needle').setAttribute('transform', `rotate(${((from + 180) % 360).toFixed(1)})`);
+  let got = 0; const hi = Math.floor(simT);
+  for (let i = 0; i < Math.min(hi, nt); i++) got += stormArr[i]; if (hi < nt) got += stormArr[hi] * (simT - hi);
+  const all = stormArr.reduce((a, b) => a + b, 0);
+  $('#stormTot').innerHTML = `<b>${fmtT(got / 1000)} t</b> of ${fmtT(all / 1000)} t reached the valley`;
+  timelineHead();
+}
+
+// ---------- loop ----------
+function resize() {
+  const ds = document.documentElement.style;
+  ds.setProperty('--titleH', $('#title').offsetHeight + 'px'); ds.setProperty('--tapeH', $('#tape').offsetHeight + 'px'); ds.setProperty('--repH', $('#panel').offsetHeight + 'px');
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 55 : 40; camera.updateProjectionMatrix();
+  drawChart(); drawGauge(); drawTimeline();
+}
+let last = performance.now(), dustSm = 0;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.05); last = now;
+  U.uTime.value += dt;
+  waterM += (targetM - waterM) * (1 - Math.exp(-dt * 2.2)); U.uLevel.value = waterM;
+  if (tween) { tween.t += dt / tween.dur; const k = tween.t >= 1 ? 1 : 1 - Math.pow(1 - tween.t, 3); camera.position.lerpVectors(tween.p0, tween.p1, k); controls.target.lerpVectors(tween.t0, tween.t1, k); if (tween.t >= 1) tween = null; }
+  if (playing) {
+    const dSim = dt * SIM_SPEED; simT += dSim;
+    if (simT >= stormHours.length - 0.01) simT = loopStart;
+    spawn(dSim); stepParticles(dSim);
+  }
+  const nt = stormHours.length, hi = Math.min(Math.floor(simT), nt - 1), nz = S.zone_region.length;
+  let e = 0; for (let z = 0; z < nz; z++) e += stormE[hi * nz + z];
+  dustSm += (Math.min(e / 40000, 1) - dustSm) * (1 - Math.exp(-dt * 0.8)); U.uDust.value = dustSm * 0.45;
+  controls.update(); renderer.render(scene, camera); placeLabels();
+  gaugeWater(waterM / 0.3048 - S.datum_offset_ft, calm.matches ? 0 : U.uTime.value);
+  if (++hudTick % 3 === 0) stormHud();
+  requestAnimationFrame(frame);
+}
+
+load().then(() => {
+  build(); initHud(); targetM = waterM = ftToM(levelFt);
+  addEventListener('resize', resize); resize(); setLevel(levelFt, true); stormHud();
+  new ResizeObserver(() => resize()).observe($('#panel'));
+  camera.position.set(-120, 110, -140); controls.target.set(22, 0, 24); flyTo('overview', 3.2);
+  $('#loading').hidden = true; requestAnimationFrame(frame);
+}).catch(err => { $('#loadTxt').textContent = 'Could not load the scene: ' + err.message; console.error(err); });
+}
+</script>
